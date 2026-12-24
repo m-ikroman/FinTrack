@@ -34,7 +34,7 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/register", "/login", "/activate","/status","/health","/dashboard").permitAll()
+                        .requestMatchers("/register", "/login", "/activate","/status","/actuator/health","/actuator/prometheus","/dashboard").permitAll()
                         .anyRequest().authenticated())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(jwtFilterAuthentication, UsernamePasswordAuthenticationFilter.class);
