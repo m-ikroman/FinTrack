@@ -31,21 +31,25 @@ jobs:
           --health-timeout=5s
           --health-retries=10
 
-      env:
-        DB_URL: jdbc:mysql://127.0.0.1:3306/fintrack_test
-        DB_USERNAME: fintrack_test
-        DB_PASSWORD: fintrack_test_password
+    env:
+      DB_URL: jdbc:mysql://127.0.0.1:3306/fintrack_test
+      DB_USERNAME: fintrack_test
+      DB_PASSWORD: fintrack_test_password
 
-        JWT_SECRET: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
-        JWT_EXPIRATION: 900000
+      DDL_AUTO: update
+      PORT: 8080
 
-        MAIL_HOST: smtp-relay.brevo.com
-        MAIL_PORT: 587
-        MAIL_USERNAME: test@example.com
-        MAIL_PASSWORD: test_password
-        MAIL_FROM: test@example.com
+      JWT_SECRET: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      JWT_EXPIRATION: 900000
 
-        DDL_AUTO: update
+      MAIL_HOST: smtp-relay.brevo.com
+      MAIL_PORT: 587
+      MAIL_USERNAME: test@example.com
+      MAIL_PASSWORD: test_password
+      MAIL_FROM: test@example.com
+
+      FRONTEND_URL: http://localhost:5173
+      BACKEND_URL: http://localhost:8080/api/v1
 
     steps:
       - name: Checkout repository
