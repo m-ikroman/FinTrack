@@ -86,7 +86,7 @@ jobs:
         with:
           images: ${{ steps.image.outputs.name }}
           tags: |
-            type=sha
+            type=sha,format=long
             type=raw,value=latest
 
       - name: Build and push Docker image
@@ -118,7 +118,7 @@ jobs:
 
       - name: Pull latest application image
         run: |
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
           podman pull "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
