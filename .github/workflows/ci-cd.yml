@@ -97,3 +97,88 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  deploy:
+      name: Deploy to Rocky Linux
+      runs-on: [ self-hosted, Linux, X64 ]
+      needs: build-and-push
+
+      permissions:
+        contents: read
+        packages: read
+
+      concurrency:
+        group: fintrack-production
+        cancel-in-progress: false
+
+      steps:
+        - name: Login to GHCR
+          env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            GH_USER: ${{ github.actor }}
+          run: |
+            echo "$GH_TOKEN" | podman login ghcr.io -u "$GH_USER" --password-stdin
+
+        - name: Pull latest application image
+          run: |
+            IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+            podman pull "$IMAGE"
+            echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+        - name: Deploy FinTrack instances
+          run: |
+            set -e
+            ENV_FILE="/home/deploy/springapp-config/.env"
+
+            if [ ! -f "$ENV_FILE" ]; then
+              echo "Production environment file not found!"
+              exit 1
+            fi
+
+            run_container() {
+              local NAME="$1" PORT="$2" IMG="$3"
+              local EXTRA=()
+              if [ "$NAME" = "fintrack-2" ]; then
+                EXTRA=(--memory 700m -e "JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m")
+              fi
+
+              podman run -d \
+                --name "$NAME" \
+                --network app-network \
+                --restart unless-stopped \
+                "${EXTRA[@]}" \
+                -p "127.0.0.1:${PORT}:8080" \
+                --env-file "$ENV_FILE" \
+                "$IMG"
+            }
+
+            update_instance() {
+              local NAME="$1" PORT="$2" OLD_IMAGE
+              OLD_IMAGE=$(podman inspect --format '{{.Image}}' "$NAME" 2>/dev/null || true)
+
+              echo "Updating $NAME..."
+              podman rm -f "$NAME" 2>/dev/null || true
+              run_container "$NAME" "$PORT" "$IMAGE" || true
+
+              for i in $(seq 1 30); do
+                if curl -fsS "http://127.0.0.1:${PORT}/api/v1/actuator/health" >/dev/null; then
+                  echo "$NAME is healthy!"
+                  return 0
+                fi
+                sleep 5
+              done
+
+              echo "$NAME failed health check."
+              podman logs --tail 50 "$NAME" || true
+              podman rm -f "$NAME" || true
+
+              if [ -n "$OLD_IMAGE" ]; then
+                echo "Rolling back..."
+                run_container "$NAME" "$PORT" "$OLD_IMAGE"
+              fi
+              exit 1
+            }
+
+            update_instance fintrack 8080
+            update_instance fintrack-2 8082
+            echo "FinTrack deployment completed!"
