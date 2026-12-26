@@ -132,7 +132,7 @@ jobs:
         run: |
           set -e
 
-          ENV_FILE="/home/deploy/springapp-config/.env"
+          ENV_FILE="/home/deploy/fintrack-config/.env"
 
           if [ ! -f "$ENV_FILE" ]; then
             echo "Production environment file not found!"
