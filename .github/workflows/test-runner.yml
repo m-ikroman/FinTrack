@@ -1,0 +1,26 @@
+
+name: Test Self Hosted Runner
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-runner:
+    runs-on: [self-hosted, Linux, X64]
+
+    steps:
+      - name: Check server identity
+        run: |
+          whoami
+          hostname
+          uname -a
+
+      - name: Check Podman
+        run: |
+          podman --version
+          podman ps
+
+      - name: Check application network
+        run: |
+          podman network inspect app-network
+
