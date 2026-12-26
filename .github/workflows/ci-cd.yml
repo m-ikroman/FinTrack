@@ -11,6 +11,9 @@ permissions:
   packages: write
 
 jobs:
+  # ==========================================
+  # JOB 1: BUILD, TEST, AND PUSH IMAGE TO GHCR
+  # ==========================================
   build-and-push:
     name: Build and Push to GHCR
     runs-on: ubuntu-latest
@@ -98,9 +101,12 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
+  # ==========================================
+  # JOB 2: DEPLOY TO ROCKY LINUX
+  # ==========================================
   deploy:
     name: Deploy to Rocky Linux
-    runs-on: [ self-hosted, Linux, X64 ]
+    runs-on: [self-hosted, Linux, X64]
     needs: build-and-push
 
     permissions:
@@ -136,31 +142,69 @@ jobs:
           update_instance() {
             NAME="$1"
             PORT="$2"
+
             OLD_IMAGE=$(podman inspect --format '{{.Image}}' "$NAME")
 
             echo "Updating $NAME..."
+            echo "Previous image: $OLD_IMAGE"
 
             podman stop "$NAME"
             podman rm "$NAME"
 
-            if [ "$NAME" = "fintrack-2" ]; then
-              podman run -d \
-                --name "$NAME" \
-                --network app-network \
-                --restart unless-stopped \
-                --memory 700m \
-                -e JAVA_TOOL_OPTIONS="-Xms128m -Xmx256m" \
-                -p "127.0.0.1:${PORT}:8080" \
-                --env-file "$ENV_FILE" \
-                "$IMAGE"
-            else
-              podman run -d \
-                --name "$NAME" \
-                --network app-network \
-                --restart unless-stopped \
-                -p "127.0.0.1:${PORT}:8080" \
-                --env-file "$ENV_FILE" \
-                "$IMAGE"
+            run_instance() {
+              if [ "$NAME" = "fintrack-2" ]; then
+                podman run -d \
+                  --name "$NAME" \
+                  --network app-network \
+                  --restart unless-stopped \
+                  --memory 700m \
+                  -e JAVA_TOOL_OPTIONS="-Xms128m -Xmx256m" \
+                  -p "127.0.0.1:${PORT}:8080" \
+                  --env-file "$ENV_FILE" \
+                  "$1"
+              else
+                podman run -d \
+                  --name "$NAME" \
+                  --network app-network \
+                  --restart unless-stopped \
+                  -p "127.0.0.1:${PORT}:8080" \
+                  --env-file "$ENV_FILE" \
+                  "$1"
+              fi
+            }
+
+            rollback() {
+              echo "Rolling back $NAME to previous image..."
+
+              podman stop "$NAME" || true
+              podman rm "$NAME" || true
+
+              if ! run_instance "$OLD_IMAGE"; then
+                echo "CRITICAL: Failed to restore $NAME!"
+                return 1
+              fi
+
+              for i in $(seq 1 30); do
+                if curl -fsS \
+                  "http://127.0.0.1:${PORT}/api/v1/actuator/health" \
+                  >/dev/null; then
+                  echo "$NAME rollback successful and healthy!"
+                  return 0
+                fi
+
+                sleep 5
+              done
+
+              echo "CRITICAL: Rollback health check failed for $NAME!"
+              return 1
+            }
+
+            echo "Starting new version of $NAME..."
+
+            if ! run_instance "$IMAGE"; then
+              echo "Failed to start new version of $NAME."
+              rollback || true
+              return 1
             fi
 
             echo "Checking health of $NAME..."
@@ -172,35 +216,13 @@ jobs:
                 echo "$NAME is healthy!"
                 return 0
               fi
+
               sleep 5
             done
 
-            echo "$NAME failed health check. Rolling back..."
-
-            podman stop "$NAME" || true
-            podman rm "$NAME" || true
-
-            if [ "$NAME" = "fintrack-2" ]; then
-              podman run -d \
-                --name "$NAME" \
-                --network app-network \
-                --restart unless-stopped \
-                --memory 700m \
-                -e JAVA_TOOL_OPTIONS="-Xms128m -Xmx256m" \
-                -p "127.0.0.1:${PORT}:8080" \
-                --env-file "$ENV_FILE" \
-                "$OLD_IMAGE"
-            else
-              podman run -d \
-                --name "$NAME" \
-                --network app-network \
-                --restart unless-stopped \
-                -p "127.0.0.1:${PORT}:8080" \
-                --env-file "$ENV_FILE" \
-                "$OLD_IMAGE"
-            fi
-
-            exit 1
+            echo "$NAME failed health check."
+            rollback || true
+            return 1
           }
 
           update_instance fintrack 8080
